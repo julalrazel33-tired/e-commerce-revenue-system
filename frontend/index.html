@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Revenue ERP · Order-to-Cash Analytics</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◈</span>
+      <div>
+        <h1>Revenue ERP</h1>
+        <p>Order-to-Cash &middot; Star / Snowflake Analytics</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="badge" id="dbBadge">SQLite</span>
+      <button class="btn btn-ghost" id="refreshBtn" title="Rebuild the analytical star schema from OLTP">↻ Refresh ETL</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="dashboard">Revenue Dashboard</button>
+    <button class="tab" data-tab="orders">ERP Operations</button>
+    <button class="tab" data-tab="explorer">Schema &amp; SQL Explorer</button>
+  </nav>
+
+  <main>
+    <!-- ================= DASHBOARD ================= -->
+    <section id="view-dashboard" class="view">
+      <div class="filterbar card">
+        <div class="filter-field">
+          <label>From</label>
+          <input type="date" id="fStart" />
+        </div>
+        <div class="filter-field">
+          <label>To</label>
+          <input type="date" id="fEnd" />
+        </div>
+        <div class="filter-field">
+          <label>Channel</label>
+          <select id="fChannel"><option value="">All channels</option></select>
+        </div>
+        <div class="filter-field">
+          <label>Department</label>
+          <select id="fDepartment"><option value="">All departments</option></select>
+        </div>
+        <div class="filter-field">
+          <label>Segment</label>
+          <select id="fSegment"><option value="">All segments</option></select>
+        </div>
+        <div class="filter-field">
+          <label>Country</label>
+          <select id="fCountry"><option value="">All countries</option></select>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-primary" id="applyFilters">Apply</button>
+          <button class="btn btn-ghost" id="clearFilters">Clear</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <h3>Revenue Trend</h3>
+          <div class="seg" id="granularity">
+            <button data-gran="day">Day</button>
+            <button data-gran="week">Week</button>
+            <button data-gran="month" class="active">Month</button>
+          </div>
+        </div>
+        <div id="trendChart" class="chart"></div>
+        <div id="trendLegend" class="legend"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Revenue by Category <span class="muted-sub">department → category</span></h3>
+          <div id="catBars" class="barlist"></div>
+        </div>
+        <div class="card">
+          <h3>Revenue by Channel</h3>
+          <div class="donut-wrap">
+            <div id="channelDonut"></div>
+            <div id="channelLegend" class="donut-legend"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Revenue by Payment Method</h3>
+          <div id="payBars" class="barlist"></div>
+        </div>
+        <div class="card">
+          <h3>Revenue by Region <span class="muted-sub">country → region</span></h3>
+          <div id="regionBars" class="barlist"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Top Products</h3>
+          <div id="topProducts" class="table-wrap"></div>
+        </div>
+        <div class="card">
+          <h3>Top Customers</h3>
+          <div id="topCustomers" class="table-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ERP OPERATIONS ================= -->
+    <section id="view-orders" class="view hidden">
+      <div class="toolbar card">
+        <input type="search" id="orderSearch" placeholder="Search order #, customer, email…" />
+        <select id="orderStatus">
+          <option value="all">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="paid">Paid</option>
+          <option value="fulfilled">Fulfilled</option>
+          <option value="partially_refunded">Partially refunded</option>
+          <option value="refunded">Refunded</option>
+          <option value="canceled">Canceled</option>
+        </select>
+        <select id="orderChannel"><option value="">All channels</option></select>
+        <button class="btn btn-primary" id="newOrderBtn">+ New Order</button>
+      </div>
+      <div class="card table-card">
+        <div class="table-wrap">
+          <table class="data-table" id="ordersTable">
+            <thead>
+              <tr>
+                <th>Order</th><th>Date</th><th>Customer</th><th>Channel</th>
+                <th>Status</th><th class="num">Gross</th><th class="num">Refunds</th>
+                <th class="num">Net</th><th class="num">Total</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="pager" id="ordersPager"></div>
+      </div>
+    </section>
+
+    <!-- ================= SCHEMA & EXPLORER ================= -->
+    <section id="view-explorer" class="view hidden">
+      <div class="card">
+        <div class="card-head">
+          <h3>Schema Overview</h3>
+          <span class="muted-sub" id="schemaSummary"></span>
+        </div>
+        <div id="schemaGroups" class="schema-groups"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>SQL Explorer</h3>
+          <select id="sampleSelect" class="compact"><option value="">Load a sample query…</option></select>
+        </div>
+        <textarea id="sqlInput" spellcheck="false">SELECT printf('%04d-%02d', d.year, d.month) AS month,
+       ROUND(SUM(f.net_amount - f.refunded_amount), 2) AS net_revenue,
+       ROUND(SUM(f.recognized_amount), 2) AS recognized_revenue
+FROM fact_order_items f
+JOIN dim_date d ON d.date_key = f.date_key
+WHERE f.order_status <> 'canceled'
+GROUP BY d.year, d.month
+ORDER BY d.year, d.month;</textarea>
+        <div class="query-actions">
+          <button class="btn btn-primary" id="runQuery">▶ Run Query</button>
+          <span class="muted-sub">Read-only · SELECT / WITH only · max 500 rows</span>
+        </div>
+        <div id="queryResult" class="table-wrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= ORDER DETAIL MODAL ================= -->
+  <div class="modal" id="orderModal">
+    <div class="modal-panel wide">
+      <div class="modal-head">
+        <h3 id="orderModalTitle">Order</h3>
+        <button class="icon-btn" data-close="orderModal">✕</button>
+      </div>
+      <div id="orderModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ================= NEW ORDER MODAL ================= -->
+  <div class="modal" id="newOrderModal">
+    <div class="modal-panel wide">
+      <div class="modal-head">
+        <h3>Simulate New Order</h3>
+        <button class="icon-btn" data-close="newOrderModal">✕</button>
+      </div>
+      <form id="newOrderForm" class="modal-body">
+        <div class="form-grid">
+          <label>Customer<select name="customer_id" required></select></label>
+          <label>Channel<select name="channel_id" required></select></label>
+          <label>Payment method<select name="payment_method_id" required></select></label>
+          <label>Promotion<select name="promotion_id"><option value="">None</option></select></label>
+          <label>Order date<input type="date" name="order_date" required /></label>
+          <label>Initial status
+            <select name="status">
+              <option value="pending">Pending (deferred revenue)</option>
+              <option value="paid">Paid (recognized)</option>
+              <option value="fulfilled">Fulfilled (recognized)</option>
+            </select>
+          </label>
+        </div>
+        <div class="line-items-head">
+          <h4>Line Items</h4>
+          <button type="button" class="btn btn-ghost" id="addItemBtn">+ Add item</button>
+        </div>
+        <div id="newOrderItems" class="new-order-items"></div>
+        <div class="order-preview" id="orderPreview"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="newOrderModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Order</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= REFUND MODAL ================= -->
+  <div class="modal" id="refundModal">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h3>Process Refund</h3>
+        <button class="icon-btn" data-close="refundModal">✕</button>
+      </div>
+      <form id="refundForm" class="modal-body">
+        <input type="hidden" name="order_id" />
+        <label>Line item<select name="line_item_id" required></select></label>
+        <label>Quantity<input type="number" name="quantity" min="1" value="1" required /></label>
+        <label>Reason
+          <select name="reason">
+            <option>Damaged on arrival</option>
+            <option>Not as described</option>
+            <option>Changed mind</option>
+            <option>Wrong item shipped</option>
+            <option>Late delivery</option>
+            <option>Quality issue</option>
+          </select>
+        </label>
+        <label>Amount override <span class="muted-sub">(blank = auto)</span>
+          <input type="number" name="amount" step="0.01" placeholder="auto" />
+        </label>
+        <p class="hint" id="refundHint"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="refundModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Confirm Refund</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
